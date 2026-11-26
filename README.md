@@ -57,12 +57,12 @@ omarchy plugin add https://github.com/ydoro/omarchy-chromium-browser-theme --ena
 `setup.sh` shows what it will change and asks before doing it. Until it runs, the browser keeps the
 colors Omarchy derives from its single seed color:
 
-![Terminal after "omarchy plugin add", with setup.sh asking "Continue? [y/N]", next to Chromium in its default Omarchy colors](screenshots/without-running-setup-script.png)
+![Terminal after "omarchy plugin add", with setup.sh asking "Continue? [y/N]", next to Chromium in its default Omarchy colors](screenshots/add-plugin.png)
 
 Once it finishes, the generated theme is loaded and the browser shows the theme colors. `setup.sh`
 ends by printing the restart command to run:
 
-![Terminal after setup.sh finished, next to Chromium with the dark theme applied and its "Installed theme" bar](screenshots/after-running-setup-script.png)
+![Terminal after setup.sh finished, next to Chromium with the dark theme applied and its "Installed theme" bar](screenshots/plugin-configured.png)
 
 Then run the restart command `setup.sh` prints. `brave://restart` and `chrome://restart` are not
 enough the first time: they reuse the old command line and never read the new flag.
