@@ -6,9 +6,11 @@ import json
 import re
 import subprocess
 import sys
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-THEME_DIR = Path.home() / ".config/chromium-browser-theme"
+CONFIG_DIR = Path.home() / ".config"
+THEME_DIR = CONFIG_DIR / "chromium-browser-theme"
 COLORS = Path.home() / ".local/state/omarchy/current/theme/colors.toml"
 
 # Omarchy color -> Chromium theme keys it paints.
@@ -20,6 +22,95 @@ COLOR_KEYS = {
     "lighter_background": ("omnibox_background",),
     "accent": ("ntp_link",),
 }
+
+FLAG = "--load-extension="
+
+
+@dataclass(frozen=True)
+class Browser:
+    binary: str
+    process: str
+    launcher: str
+    flags_file: str  # in CONFIG_DIR
+    policy_root: str
+    window_class: str  # regex, full match
+
+
+BROWSERS = {
+    "brave": Browser("/opt/brave-bin/brave", "brave", "brave", "brave-flags.conf",
+                     "/etc/brave/policies", r"brave(-.*)?"),
+    "chromium": Browser("/usr/lib/chromium/chromium", "chromium", "chromium", "chromium-flags.conf",
+                        "/etc/chromium/policies", r"chromium(-browser)?|chrome-.*"),
+}
+
+
+def installed() -> list[str]:
+    return [name for name, browser in BROWSERS.items() if Path(browser.binary).exists()]
+
+
+def _loaded(line: str) -> list[str]:
+    return [entry for entry in line.strip().removeprefix(FLAG).split(",") if entry]
+
+
+def _last_flag_line(lines: list[str]) -> int | None:
+    # Chromium honors only the last --load-extension it is given.
+    return next((i for i in reversed(range(len(lines))) if lines[i].strip().startswith(FLAG)), None)
+
+
+def add_extension(flags_text: str, path: str) -> str:
+    lines = flags_text.splitlines()
+    index = _last_flag_line(lines)
+    if index is None:
+        lines.append(FLAG + path)
+    elif path in _loaded(lines[index]):
+        return flags_text
+    else:
+        lines[index] = FLAG + ",".join([*_loaded(lines[index]), path])
+    return "\n".join(lines) + "\n"
+
+
+def remove_extension(flags_text: str, path: str) -> str:
+    lines = flags_text.splitlines()
+    index = _last_flag_line(lines)
+    if index is None or path not in _loaded(lines[index]):
+        return flags_text
+    kept = [entry for entry in _loaded(lines[index]) if entry != path]
+    lines[index:index + 1] = [FLAG + ",".join(kept)] if kept else []
+    return "".join(line + "\n" for line in lines)
+
+
+def check_setup(flags_text: str, policy_dir: Path) -> list[str]:
+    """What would stop the theme from loading: "flag" and/or "policy"."""
+    lines = flags_text.splitlines()
+    index = _last_flag_line(lines)
+    problems = []
+    if index is None or str(THEME_DIR) not in _loaded(lines[index]):
+        problems.append("flag")
+    if (policy_dir / "color.json").exists():
+        problems.append("policy")
+    return problems
+
+
+def read_flags(browser: Browser) -> str:
+    try:
+        return (CONFIG_DIR / browser.flags_file).read_text()
+    except FileNotFoundError:
+        return ""
+
+
+def edit_flags(action: str, name: str) -> int:
+    browser = BROWSERS[name]
+    edit = add_extension if action == "add" else remove_extension
+    old = read_flags(browser)
+    new = edit(old, str(THEME_DIR))
+    if new != old:
+        # Write through a symlinked (dotfiles) config instead of replacing the link.
+        target = (CONFIG_DIR / browser.flags_file).resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        staged = target.with_name(target.name + ".tmp")
+        staged.write_text(new)
+        staged.replace(target)
+    return 0
 
 
 def read_colors(colors_file: Path) -> dict[str, str]:
@@ -80,7 +171,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("apply").add_argument("--no-notify", action="store_true")
+    commands.add_parser("installed").add_argument("--all", action="store_true")
+    flags = commands.add_parser("flags")
+    flags.add_argument("action", choices=("add", "remove"))
+    flags.add_argument("browser", choices=tuple(BROWSERS))
     args = parser.parse_args(argv)
+    if args.command == "installed":
+        for name in BROWSERS if args.all else installed():
+            print(name, BROWSERS[name].policy_root)
+        return 0
+    if args.command == "flags":
+        return edit_flags(args.action, args.browser)
     return apply(notify_user=not args.no_notify)
 
 
