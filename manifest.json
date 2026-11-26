@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.ydoro.chromium-browser-theme",
+  "name": "Chromium Browser Theme",
+  "version": "0.1.0",
+  "author": "ydoro",
+  "license": "MIT",
+  "description": "Exact Omarchy theme colors in Brave and Chromium",
+  "kinds": ["service"],
+  "entryPoints": {
+    "service": "Service.qml"
+  }
+}
