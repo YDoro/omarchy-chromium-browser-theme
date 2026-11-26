@@ -2,31 +2,67 @@
 
 Brave and Chromium in the **exact colors** of your active Omarchy theme.
 
-Omarchy colors these browsers through the `BrowserThemeColor` policy, which takes a single
-seed color and lets Chromium derive the rest. This plugin generates a theme extension with
-the literal colors instead.
+## Why this exists
+
+I know Omarchy already ships something similar. It passes **a single color** to the browser through
+the `BrowserThemeColor` policy, and the browser builds the whole theme from it: Chromium (and Brave)
+derives a Material You palette from that seed. The result often looks different from the rest of
+your system, because the browser picks its own shades instead of using the ones from your Omarchy
+theme.
+
+This plugin generates a browser theme with the **literal colors** of your Omarchy theme instead, so
+the browser matches the rest of the desktop.
 
 The trade-off: colors apply **when the browser restarts**. After a theme switch you get a
 notification with a **Restart now** button. Ignore it and the new colors load the next time
 the browser opens.
 
+## How it looks
+
+After you switch the Omarchy theme, a notification offers to restart the browser. Until you do,
+the browser keeps the previous colors.
+
+![Chromium still showing the previous theme, with the "Browser theme updated" notification and its "Restart now" button](screenshots/restart-notification.png)
+
+Click **Restart now**. The browser reopens with your tabs, and the tab strip, toolbar, address bar
+and new tab page use the exact colors of the new theme.
+
+![Chromium after the restart, with the colors of the new Omarchy theme](screenshots/after-restart.png)
+
+If a browser does not close within 20 seconds (for example, it is waiting on a download or a
+dialog), it is left running and you are told. Close it and open it again to get the new colors.
+
+![Notification: "Chromium did not restart. Close and open it again to apply the new colors."](screenshots/restart-failed.png)
+
+Screenshots were taken on a fresh Omarchy install in [tryomarchy](https://tryomarchy.dev/).
+
 ## Supported browsers
 
-| Browser | Status |
-|---|---|
-| Brave (`brave-bin`) | supported |
-| Chromium | supported |
-| Google Chrome | not supported (recent releases drop `--load-extension`) |
-| Edge, Vivaldi and others | untested, not configured |
+| Browser                  | Status                                                  |
+| ------------------------ | ------------------------------------------------------- |
+| Brave (`brave-bin`)      | supported                                               |
+| Chromium                 | supported                                               |
+| Google Chrome            | not supported (recent releases drop `--load-extension`) |
+| Edge, Vivaldi and others | untested, not configured                                |
 
 Requires Omarchy with the shell plugin system, Hyprland, `uwsm`, and Python 3.
 
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/ydoro/chromium-browser-theme --enable
+omarchy plugin add https://github.com/ydoro/omarchy-chromium-browser-theme --enable
 ~/.config/omarchy/plugins/io.github.ydoro.chromium-browser-theme/setup.sh
 ```
+
+`setup.sh` shows what it will change and asks before doing it. Until it runs, the browser keeps the
+colors Omarchy derives from its single seed color:
+
+![Terminal after "omarchy plugin add", with setup.sh asking "Continue? [y/N]", next to Chromium in its default Omarchy colors](screenshots/without-running-setup-script.png)
+
+Once it finishes, the generated theme is loaded and the browser shows the theme colors. `setup.sh`
+ends by printing the restart command to run:
+
+![Terminal after setup.sh finished, next to Chromium with the dark theme applied and its "Installed theme" bar](screenshots/after-running-setup-script.png)
 
 Then run the restart command `setup.sh` prints. `brave://restart` and `chrome://restart` are not
 enough the first time: they reuse the old command line and never read the new flag.
