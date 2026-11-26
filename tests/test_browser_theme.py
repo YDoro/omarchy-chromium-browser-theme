@@ -1,3 +1,4 @@
+import fcntl
 import io
 import json
 import sys
@@ -185,6 +186,170 @@ class SetupTest(TmpCase):
         with mock.patch.object(bt, "CONFIG_DIR", self.tmp):
             self.assertEqual(bt.main(["flags", "remove", "brave"]), 0)
         self.assertEqual(list(self.tmp.iterdir()), [])
+
+
+def window(address, cls, title, workspace):
+    return {"address": address, "class": cls, "title": title, "workspace": {"name": workspace}}
+
+
+class MatchTest(unittest.TestCase):
+    def match(self, before, after):
+        return sorted(bt.match_windows(before, after))
+
+    def test_match_exact_titles(self):
+        before = [window("1", "brave-browser", "A", "1"), window("2", "brave-browser", "B", "2")]
+        after = [window("9", "brave-browser", "B", "5"), window("8", "brave-browser", "A", "5")]
+        self.assertEqual(self.match(before, after), [("8", "1"), ("9", "2")])
+
+    def test_match_duplicate_titles(self):
+        before = [window("1", "chromium", "A", "1"), window("2", "chromium", "A", "2")]
+        after = [window("8", "chromium", "A", "5"), window("9", "chromium", "A", "5")]
+        self.assertEqual(self.match(before, after), [("8", "1"), ("9", "2")])
+
+    def test_match_changed_titles_same_class(self):
+        before = [window("1", "chromium", "A", "1"), window("2", "chromium", "B", "2")]
+        after = [window("8", "chromium", "loading", "5"), window("9", "chromium", "A", "5")]
+        self.assertEqual(self.match(before, after), [("8", "2"), ("9", "1")])
+
+    def test_match_never_crosses_class(self):
+        before = [window("1", "chromium", "A", "1")]
+        after = [window("8", "chrome-x.com__-Default", "A", "5")]
+        self.assertEqual(self.match(before, after), [])
+
+
+class BrowserQueryTest(unittest.TestCase):
+    def test_browser_pid_skips_helpers_and_other_profiles(self):
+        output = ("  10 /opt/brave-bin/brave --type=zygote\n"
+                  "  11 /opt/brave-bin/brave --user-data-dir=/tmp/x\n"
+                  "  12 /opt/brave-bin/brave --ozone-platform=wayland\n")
+        with mock.patch.object(bt.subprocess, "run", return_value=mock.Mock(stdout=output)):
+            self.assertEqual(bt.browser_pid(bt.BROWSERS["brave"]), 12)
+
+    def test_browser_windows_filters_by_class(self):
+        clients = [window(str(i), cls, "t", "1") for i, cls in enumerate(
+            ["brave-browser", "brave-x.com__-Default", "chromium", "chrome-x.com__-Default", "google-chrome", "foot"])]
+        done = mock.Mock(stdout=json.dumps(clients))
+        with mock.patch.object(bt.subprocess, "run", return_value=done):
+            for name, expected in [("brave", ["0", "1"]), ("chromium", ["2", "3"])]:
+                with self.subTest(name=name):
+                    found = bt.browser_windows(bt.BROWSERS[name])
+                    self.assertEqual([w["address"] for w in found], expected)
+
+    def test_move_window_refuses_quotes(self):
+        with mock.patch.object(bt.subprocess, "run") as run:
+            bt.move_window("0x1", 'a"b')
+        run.assert_not_called()
+
+
+class RestartTest(TmpCase):
+    """A fake desktop: SIGTERM ends a process unless it is stuck, launch brings it back."""
+
+    def setUp(self):
+        super().setUp()
+        self.running = {}
+        self.stuck = set()
+        self.windows = {}
+        self.killed, self.launched, self.moved = [], [], []
+        for name, fake in [
+            ("browser_pid", lambda b: self.running.get(b.process)),
+            ("browser_windows", lambda b: self.windows.get(b.process, [])),
+            ("launch", self.launch),
+            ("move_window", lambda address, workspace: self.moved.append((address, workspace))),
+        ]:
+            self.patch(bt, name, fake)
+        self.notify = self.patch(bt, "notify", mock.Mock())
+        self.patch(bt.os, "kill", self.kill)
+        self.patch(bt.time, "sleep", mock.Mock())
+        self.patch(bt, "RUNTIME_DIR", self.tmp)
+
+    def patch(self, target, name, value):
+        patcher = mock.patch.object(target, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return value
+
+    def kill(self, pid, signal):
+        self.killed.append(pid)
+        for process, running in list(self.running.items()):
+            if running == pid and process not in self.stuck:
+                del self.running[process]
+
+    def launch(self, browser):
+        self.launched.append(browser.process)
+        self.running[browser.process] = 99
+        self.windows[browser.process] = [
+            {**w, "address": "new" + w["address"], "workspace": {"name": "5"}}
+            for w in self.windows.get(browser.process, [])]
+
+    def test_restart_not_running(self):
+        self.assertEqual(bt.restart(), 0)
+        self.assertEqual((self.killed, self.launched), ([], []))
+
+    def test_restart_no_exit(self):
+        self.running = {"brave": 1}
+        self.stuck = {"brave"}
+        self.assertEqual(bt.restart(), 1)
+        self.assertEqual(self.launched, [])
+        self.assertEqual(self.notify.call_count, 1)
+
+    def test_restart_moves_windows(self):
+        self.running = {"brave": 1}
+        self.windows = {"brave": [window("1", "brave-browser", "A", "11"),
+                                  window("2", "brave-browser", "B", "special:scratchpad")]}
+        self.assertEqual(bt.restart(), 0)
+        self.assertEqual(sorted(self.moved), [("new1", "11"), ("new2", "special:scratchpad")])
+
+    def test_restart_continues_after_failure(self):
+        self.running = {"brave": 1, "chromium": 2}
+        self.stuck = {"brave"}
+        self.assertEqual(bt.restart(), 1)
+        self.assertEqual(self.launched, ["chromium"])
+
+    def test_restart_locked(self):
+        self.running = {"brave": 1}
+        with open(self.tmp / bt.LOCK_NAME, "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.assertEqual(bt.restart(), 0)
+        self.assertEqual(self.killed, [])
+
+
+class ApplyTest(TmpCase):
+    def run_apply(self, changed, running, problems=()):
+        with mock.patch.object(bt, "read_colors", return_value=COLORS), \
+                mock.patch.object(bt, "write_theme", return_value=changed), \
+                mock.patch.object(bt, "installed", return_value=["brave"]), \
+                mock.patch.object(bt, "read_flags", return_value=""), \
+                mock.patch.object(bt, "check_setup", return_value=list(problems)), \
+                mock.patch.object(bt, "browser_pid", return_value=7 if running else None), \
+                mock.patch.object(bt, "notify") as notify:
+            self.assertEqual(bt.apply(), 0)
+        return notify
+
+    def test_apply_notifies_only_when_changed_and_running(self):
+        for changed, running, expected in [(True, True, 1), (True, False, 0), (False, True, 0), (False, False, 0)]:
+            with self.subTest(changed=changed, running=running):
+                notify = self.run_apply(changed, running)
+                self.assertEqual(notify.call_count, expected)
+                if expected:
+                    self.assertTrue(notify.call_args.kwargs["restart_button"])
+
+    def test_apply_setup_problem(self):
+        notify = self.run_apply(True, True, problems=["flag"])
+        notify.assert_called_once_with("Browser theme needs setup", mock.ANY, restart_button=False)
+
+
+class NotifyTest(TmpCase):
+    def test_notify_replaces_the_previous_one(self):
+        with mock.patch.object(bt, "RUNTIME_DIR", self.tmp), \
+                mock.patch.object(bt.subprocess, "run", return_value=mock.Mock(stdout="42\n")) as run:
+            bt.notify("H", "B", restart_button=True)
+            bt.notify("H", "B", restart_button=False)
+        first, second = (c.args[0] for c in run.call_args_list)
+        self.assertNotIn("-r", first)
+        self.assertEqual(first[first.index("--action") + 1], "Restart now")
+        self.assertEqual(first[-1], "restart")
+        self.assertEqual(second[second.index("-r") + 1], "42")
+        self.assertNotIn("--action", second)
 
 
 if __name__ == "__main__":

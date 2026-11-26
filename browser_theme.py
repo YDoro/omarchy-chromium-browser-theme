@@ -2,16 +2,23 @@
 """Give Chromium-based browsers the exact colors of the active Omarchy theme."""
 
 import argparse
+import fcntl
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 CONFIG_DIR = Path.home() / ".config"
 THEME_DIR = CONFIG_DIR / "chromium-browser-theme"
 COLORS = Path.home() / ".local/state/omarchy/current/theme/colors.toml"
+RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+LOCK_NAME = "chromium-browser-theme.lock"
+NOTIFICATION_ID_NAME = "chromium-browser-theme.notification"
 
 # Omarchy color -> Chromium theme keys it paints.
 COLOR_KEYS = {
@@ -158,12 +165,132 @@ def write_theme(colors: dict[str, str], theme_dir: Path) -> bool:
     return True
 
 
+def browser_pid(browser: Browser) -> int | None:
+    """The main process of the user's default profile, if running."""
+    done = subprocess.run(["ps", "-o", "pid=,args=", "-C", browser.process],
+                          capture_output=True, text=True, timeout=10)
+    for line in done.stdout.splitlines():
+        if "--type=" not in line and "--user-data-dir" not in line:
+            return int(line.split()[0])
+    return None
+
+
+def browser_windows(browser: Browser) -> list[dict]:
+    try:
+        done = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, check=True, timeout=10)
+        clients = json.loads(done.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return []
+    return [client for client in clients if re.fullmatch(browser.window_class, client["class"])]
+
+
+def match_windows(before: list[dict], after: list[dict]) -> list[tuple[str, str]]:
+    """Pair each reopened window with a former workspace of the same class."""
+    former = list(before)
+    unmatched = []
+    moves = []
+
+    def take(window, same):
+        found = next((old for old in former if same(old, window)), None)
+        if found:
+            former.remove(found)
+            moves.append((window["address"], found["workspace"]["name"]))
+        return found
+
+    for window in after:
+        if not take(window, lambda old, new: (old["class"], old["title"]) == (new["class"], new["title"])):
+            unmatched.append(window)
+    for window in unmatched:
+        take(window, lambda old, new: old["class"] == new["class"])
+    return moves
+
+
+def move_window(address: str, workspace: str) -> None:
+    # The names go into a Lua expression; refuse anything that could end a string.
+    if any(char in workspace + address for char in '"\\'):
+        return
+    expression = f'hl.dsp.window.move({{ workspace = "{workspace}", follow = false, window = "address:{address}" }})'
+    subprocess.run(["hyprctl", "dispatch", expression], capture_output=True, timeout=10)
+
+
+def launch(browser: Browser) -> None:
+    subprocess.Popen(
+        ["setsid", "-f", "uwsm-app", "--", browser.launcher, "--restore-last-session"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
+def notify(headline: str, body: str, restart_button: bool) -> None:
+    id_file = RUNTIME_DIR / NOTIFICATION_ID_NAME
+    command = ["omarchy-notification-send", "-p"]
+    try:
+        previous = id_file.read_text().strip()
+    except OSError:
+        previous = ""
+    if previous.isdigit():
+        command += ["-r", previous]
+    command += [headline, body]
+    if restart_button:
+        command += ["--action", "Restart now", "python3", "-I", "-B", str(Path(__file__).resolve()), "restart"]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, check=True, timeout=10)
+        id_file.write_text(done.stdout.strip())
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"browser_theme: could not notify: {error}", file=sys.stderr)
+
+
+def wait_for(condition, seconds: float = 20) -> bool:
+    for _ in range(int(seconds / 0.5)):
+        if condition():
+            return True
+        time.sleep(0.5)
+    return condition()
+
+
+def restart_browser(name: str, browser: Browser) -> bool:
+    pid = browser_pid(browser)
+    if pid is None:
+        return True
+    before = browser_windows(browser)
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    if not wait_for(lambda: browser_pid(browser) is None):
+        notify(f"{name.title()} did not close", "Close it and open it again to apply the new colors.",
+               restart_button=False)
+        return False
+    launch(browser)
+    wait_for(lambda: len(browser_windows(browser)) >= len(before))
+    time.sleep(2)  # titles settle while tabs restore
+    for address, workspace in match_windows(before, browser_windows(browser)):
+        move_window(address, workspace)
+    return True
+
+
+def restart() -> int:
+    with open(RUNTIME_DIR / LOCK_NAME, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0  # a restart is already under way
+        results = [restart_browser(name, browser) for name, browser in BROWSERS.items()]
+    return 0 if all(results) else 1
+
+
 def apply(notify_user: bool = True) -> int:
     try:
-        write_theme(read_colors(COLORS), THEME_DIR)
+        changed = write_theme(read_colors(COLORS), THEME_DIR)
     except (ValueError, OSError) as error:
         print(f"browser_theme: {error}", file=sys.stderr)
         return 1
+    if not notify_user:
+        return 0
+    browsers = [BROWSERS[name] for name in installed()]
+    if any(check_setup(read_flags(b), Path(b.policy_root) / "managed") for b in browsers):
+        notify("Browser theme needs setup", "Run setup.sh again.", restart_button=False)
+    elif changed and any(browser_pid(b) for b in browsers):
+        notify("Browser theme updated", "Restart your browser to apply the new colors", restart_button=True)
     return 0
 
 
@@ -172,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("apply").add_argument("--no-notify", action="store_true")
     commands.add_parser("installed").add_argument("--all", action="store_true")
+    commands.add_parser("restart")
     flags = commands.add_parser("flags")
     flags.add_argument("action", choices=("add", "remove"))
     flags.add_argument("browser", choices=tuple(BROWSERS))
@@ -180,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         for name in BROWSERS if args.all else installed():
             print(name, BROWSERS[name].policy_root)
         return 0
+    if args.command == "restart":
+        return restart()
     if args.command == "flags":
         return edit_flags(args.action, args.browser)
     return apply(notify_user=not args.no_notify)
