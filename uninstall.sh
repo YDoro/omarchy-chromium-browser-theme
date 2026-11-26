@@ -25,4 +25,5 @@ done
 
 rm -rf -- "$HOME/.config/chromium-browser-theme"
 omarchy-theme-set-browser
-echo "Done. Restart your browser to drop the theme."
+echo "Done. Quit your browser completely and open it again to drop the theme"
+echo "(brave://restart and chrome://restart keep the old flags)."

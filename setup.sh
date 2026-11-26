@@ -33,4 +33,6 @@ for entry in "${browsers[@]}"; do
   theme flags add "$name"
 done
 
-echo "Done. Restart your browser to load the theme."
+echo "Done. To load the theme, restart the running browsers with this command"
+echo "(brave://restart and chrome://restart keep the old flags, so they are not enough):"
+echo "  python3 -I -B '$dir/browser_theme.py' restart"

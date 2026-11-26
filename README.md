@@ -28,7 +28,8 @@ omarchy plugin add https://github.com/ydoro/chromium-browser-theme --enable
 ~/.config/omarchy/plugins/io.github.ydoro.chromium-browser-theme/setup.sh
 ```
 
-Then restart your browser.
+Then run the restart command `setup.sh` prints. `brave://restart` and `chrome://restart` are not
+enough the first time: they reuse the old command line and never read the new flag.
 
 ## What `setup.sh` changes
 
