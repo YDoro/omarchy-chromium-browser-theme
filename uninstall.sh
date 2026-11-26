@@ -18,7 +18,9 @@ mapfile -t browsers < <(theme installed --all)
 for entry in "${browsers[@]}"; do
   read -r name root <<<"$entry"
   theme flags remove "$name"
-  [[ ! -L $root/managed ]] || sudo "$dir/policy.sh" unlink "$root"
+  if [[ -L $root/managed || -d $root/managed-chromium-browser-theme ]]; then
+    sudo "$dir/policy.sh" unlink "$root"
+  fi
 done
 
 rm -rf -- "$HOME/.config/chromium-browser-theme"

@@ -50,13 +50,38 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(os.readlink(self.managed), "other")
         self.assertTrue((self.root / "other" / "color.json").exists())
 
-    def test_link_refuses_both_dirs(self):
+    def replace_link_like_omarchy(self):
+        """Omarchy's policy repair removes the link and recreates a real folder."""
         self.populate()
-        self.moved.mkdir()
-        self.assertEqual(self.run_policy("link").returncode, 1)
+        self.run_policy("link")
+        (self.moved / "admin.json").write_text("admin")
+        self.managed.unlink()
+        self.populate()
+        (self.managed / "omarchy.json").write_text("new")
+
+    def test_link_repairs_a_replaced_link(self):
+        self.replace_link_like_omarchy()
+        self.assertEqual(self.run_policy("link").returncode, 0)
+        self.assert_linked()
+        self.assertEqual((self.managed / "omarchy.json").read_text(), "new")
+        self.assertEqual((self.managed / "admin.json").read_text(), "admin")
+
+    def test_unlink_after_a_replaced_link(self):
+        self.replace_link_like_omarchy()
+        self.assertEqual(self.run_policy("unlink").returncode, 0)
         self.assertFalse(self.managed.is_symlink())
+        self.assertFalse(self.moved.exists())
+        self.assertEqual((self.managed / "omarchy.json").read_text(), "new")
+        self.assertEqual((self.managed / "admin.json").read_text(), "admin")
         self.assertTrue((self.managed / "color.json").exists())
-        self.assertEqual(list(self.moved.iterdir()), [])
+
+    def test_unlink_when_managed_is_gone(self):
+        self.populate()
+        self.run_policy("link")
+        self.managed.unlink()
+        self.assertEqual(self.run_policy("unlink").returncode, 0)
+        self.assertTrue((self.managed / "omarchy.json").is_file())
+        self.assertFalse(self.moved.exists())
 
     def test_link_without_managed(self):
         self.assertEqual(self.run_policy("link").returncode, 0)

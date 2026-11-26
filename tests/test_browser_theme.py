@@ -1,6 +1,7 @@
 import fcntl
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -304,6 +305,26 @@ class RestartTest(TmpCase):
         self.stuck = {"brave"}
         self.assertEqual(bt.restart(), 1)
         self.assertEqual(self.launched, ["chromium"])
+
+    def test_restart_reports_every_failure_in_one_notification(self):
+        self.running = {"brave": 1, "chromium": 2}
+        self.stuck = {"brave", "chromium"}
+        self.assertEqual(bt.restart(), 1)
+        self.notify.assert_called_once()
+        self.assertIn("Brave, Chromium", self.notify.call_args.args[0])
+
+    def test_restart_continues_after_an_error(self):
+        self.running = {"brave": 1, "chromium": 2}
+
+        def windows(browser):
+            if browser.process == "brave":
+                raise subprocess.TimeoutExpired("hyprctl", 10)
+            return []
+
+        self.patch(bt, "browser_windows", windows)
+        self.assertEqual(bt.restart(), 1)
+        self.assertEqual(self.launched, ["chromium"])
+        self.assertIn("Brave", self.notify.call_args.args[0])
 
     def test_restart_locked(self):
         self.running = {"brave": 1}

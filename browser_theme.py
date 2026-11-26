@@ -247,7 +247,7 @@ def wait_for(condition, seconds: float = 20) -> bool:
     return condition()
 
 
-def restart_browser(name: str, browser: Browser) -> bool:
+def restart_browser(browser: Browser) -> bool:
     pid = browser_pid(browser)
     if pid is None:
         return True
@@ -257,8 +257,6 @@ def restart_browser(name: str, browser: Browser) -> bool:
     except ProcessLookupError:
         pass
     if not wait_for(lambda: browser_pid(browser) is None):
-        notify(f"{name.title()} did not close", "Close it and open it again to apply the new colors.",
-               restart_button=False)
         return False
     launch(browser)
     wait_for(lambda: len(browser_windows(browser)) >= len(before))
@@ -274,8 +272,20 @@ def restart() -> int:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0  # a restart is already under way
-        results = [restart_browser(name, browser) for name, browser in BROWSERS.items()]
-    return 0 if all(results) else 1
+        failed = []
+        for name, browser in BROWSERS.items():
+            try:
+                restarted = restart_browser(browser)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"browser_theme: restarting {name}: {error}", file=sys.stderr)
+                restarted = False
+            if not restarted:
+                failed.append(name.title())
+        # One notification: each one replaces the previous.
+        if failed:
+            notify(f"{', '.join(failed)} did not restart", "Close and open it again to apply the new colors.",
+                   restart_button=False)
+    return 1 if failed else 0
 
 
 def apply(notify_user: bool = True) -> int:

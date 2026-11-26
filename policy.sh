@@ -3,7 +3,8 @@
 #
 # Omarchy rewrites managed/color.json on every theme change, and that policy blocks
 # theme extensions. It skips policy directories that are symlinks, so `link` turns
-# managed/ into one. Every other policy file stays in effect.
+# managed/ into one. Every other policy file stays in effect. Omarchy's policy repair
+# replaces the link with a fresh real folder; both actions merge the two again.
 set -euo pipefail
 
 moved_name=managed-chromium-browser-theme
@@ -24,8 +25,10 @@ case $action in
 link)
   if ! $ours; then
     [[ ! -L $managed ]] || fail "$managed is a link this script did not create"
-    if [[ -d $managed ]]; then
-      [[ ! -e $moved ]] || fail "both $managed and $moved exist; resolve by hand"
+    if [[ -d $managed && -d $moved ]]; then
+      cp -a "$managed/." "$moved/" # the fresh folder wins
+      rm -rf -- "$managed"
+    elif [[ -d $managed ]]; then
       mv -T "$managed" "$moved"
     elif [[ ! -d $moved ]]; then
       exit 0 # no managed policies, so nothing blocks the theme
@@ -35,9 +38,18 @@ link)
   rm -f "$managed/color.json"
   ;;
 unlink)
-  $ours || exit 0
-  rm "$managed"
-  mv -T "$moved" "$managed"
+  [[ -d $moved ]] || exit 0
+  if $ours; then
+    rm "$managed"
+  elif [[ -L $managed ]]; then
+    exit 0
+  fi
+  if [[ -d $managed ]]; then
+    cp -a --update=none "$moved/." "$managed/" # the fresh folder wins
+    rm -rf -- "$moved"
+  else
+    mv -T "$moved" "$managed"
+  fi
   ;;
 *)
   fail "unknown action '$action'"
