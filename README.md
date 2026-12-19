@@ -1,6 +1,6 @@
 # Chromium Browser Theme for Omarchy
 
-Brave and Chromium in the **exact colors** of your active Omarchy theme.
+Brave, Chromium and Helium in the **exact colors** of your active Omarchy theme.
 
 ## Why this exists
 
@@ -38,12 +38,13 @@ Screenshots were taken on a fresh Omarchy install in [tryomarchy](https://tryoma
 
 ## Supported browsers
 
-| Browser                  | Status                                                  |
-| ------------------------ | ------------------------------------------------------- |
-| Brave (`brave-bin`)      | supported                                               |
-| Chromium                 | supported                                               |
-| Google Chrome            | not supported (recent releases drop `--load-extension`) |
-| Edge, Vivaldi and others | untested, not configured                                |
+| Browser                       | Status                                                  |
+| ----------------------------- | ------------------------------------------------------- |
+| Brave (`brave-bin`)           | supported                                               |
+| Chromium                      | supported                                               |
+| Helium (`helium-browser-bin`) | supported                                               |
+| Google Chrome                 | not supported (recent releases drop `--load-extension`) |
+| Edge, Vivaldi and others      | untested, not configured                                |
 
 Requires Omarchy with the shell plugin system, Hyprland, `uwsm`, and Python 3.
 
@@ -72,18 +73,20 @@ enough the first time: they reuse the old command line and never read the new fl
 For each supported browser that is installed, after asking:
 
 1. Adds `~/.config/chromium-browser-theme` to `--load-extension` in `~/.config/brave-flags.conf`
-   or `~/.config/chromium-flags.conf`, keeping the entries already there.
+   or `~/.config/chromium-flags.conf` (Helium: `~/.config/helium-browser-flags.conf`), keeping the
+   entries already there.
 2. **With `sudo`**, runs `policy.sh`: moves `/etc/brave/policies/managed` (or the Chromium one) to
    `managed-chromium-browser-theme`, leaves a `managed` link pointing to it, and deletes
    `color.json`. Omarchy skips policy folders that are links, so it stops writing the color policy
-   that would block the theme. Your other policies stay in effect.
+   that would block the theme. Your other policies stay in effect. Helium reads Chromium's policy
+   folder (`/etc/chromium/policies`), so with both installed it's done once.
 
 An Omarchy update may undo either change, or you may install another browser later. The plugin
 then notifies you to run `setup.sh` again.
 
 ## Restarting
 
-**Restart now** closes every running Brave and Chromium, reopens them with
+**Restart now** closes every running Brave, Chromium and Helium, reopens them with
 `--restore-last-session`, and moves windows back to their workspaces. As with any restart, you
 lose private windows, unsubmitted forms, calls, screen shares and running downloads. Window
 placement is matched by title, so windows can swap places when titles change.

@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "author": "ydoro",
   "license": "MIT",
-  "description": "Exact Omarchy theme colors in Brave and Chromium",
+  "description": "Exact Omarchy theme colors in Brave, Chromium and Helium",
   "kinds": ["service"],
   "entryPoints": {
     "service": "Service.qml"
