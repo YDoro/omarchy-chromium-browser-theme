@@ -48,6 +48,9 @@ BROWSERS = {
                      "/etc/brave/policies", r"brave(-.*)?"),
     "chromium": Browser("/usr/lib/chromium/chromium", "chromium", "chromium", "chromium-flags.conf",
                         "/etc/chromium/policies", r"chromium(-browser)?|chrome-.*"),
+    # Helium reads Chromium's policy folder, so it shares Chromium's policy fix.
+    "helium": Browser("/opt/helium-browser-bin/helium", "helium", "helium-browser", "helium-browser-flags.conf",
+                      "/etc/chromium/policies", r"helium(-.*)?"),
 }
 
 

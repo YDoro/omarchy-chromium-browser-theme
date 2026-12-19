@@ -174,6 +174,12 @@ class SetupTest(TmpCase):
             self.assertEqual(bt.main(["flags", "remove", "chromium"]), 0)
             self.assertEqual(conf.read_text(), "")
 
+    def test_cli_flags_helium_has_its_own_file(self):
+        with mock.patch.object(bt, "CONFIG_DIR", self.tmp):
+            self.assertEqual(bt.main(["flags", "add", "helium"]), 0)
+        self.assertEqual((self.tmp / "helium-browser-flags.conf").read_text(), self.loaded)
+        self.assertFalse((self.tmp / "chromium-flags.conf").exists())
+
     def test_cli_flags_keeps_symlinked_file(self):
         real = self.tmp / "dotfiles.conf"
         real.write_text("--x\n")
@@ -228,10 +234,11 @@ class BrowserQueryTest(unittest.TestCase):
 
     def test_browser_windows_filters_by_class(self):
         clients = [window(str(i), cls, "t", "1") for i, cls in enumerate(
-            ["brave-browser", "brave-x.com__-Default", "chromium", "chrome-x.com__-Default", "google-chrome", "foot"])]
+            ["brave-browser", "brave-x.com__-Default", "chromium", "chrome-x.com__-Default", "google-chrome", "foot",
+             "helium"])]
         done = mock.Mock(stdout=json.dumps(clients))
         with mock.patch.object(bt.subprocess, "run", return_value=done):
-            for name, expected in [("brave", ["0", "1"]), ("chromium", ["2", "3"])]:
+            for name, expected in [("brave", ["0", "1"]), ("chromium", ["2", "3"]), ("helium", ["6"])]:
                 with self.subTest(name=name):
                     found = bt.browser_windows(bt.BROWSERS[name])
                     self.assertEqual([w["address"] for w in found], expected)

@@ -8,15 +8,22 @@ theme() { python3 -I -B "$dir/browser_theme.py" "$@"; }
 
 mapfile -t browsers < <(theme installed)
 ((${#browsers[@]})) || {
-  echo "No supported browser found (Brave or Chromium)." >&2
+  echo "No supported browser found (Brave, Chromium or Helium)." >&2
   exit 1
 }
 
+# Helium reads Chromium's policy folder, so a folder is handled once.
+declare -A shown=()
 echo "This sets up the theme for:"
 for entry in "${browsers[@]}"; do
   read -r name root <<<"$entry"
   echo "  $name"
   echo "    - adds the theme folder to --load-extension in your $name flags file"
+  if [[ -n ${shown[$root]:-} ]]; then
+    echo "    - uses the same policy folder as ${shown[$root]} ($root)"
+    continue
+  fi
+  shown[$root]=$name
   echo "    - with sudo: turns $root/managed into a link and deletes its color.json,"
   echo "      so Omarchy no longer writes its color policy there"
 done
@@ -27,9 +34,13 @@ read -rp "Continue? [y/N] " answer || answer=
 }
 
 theme apply --no-notify
+declare -A linked=()
 for entry in "${browsers[@]}"; do
   read -r name root <<<"$entry"
-  sudo "$dir/policy.sh" link "$root"
+  if [[ -z ${linked[$root]:-} ]]; then
+    sudo "$dir/policy.sh" link "$root"
+    linked[$root]=1
+  fi
   theme flags add "$name"
 done
 

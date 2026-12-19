@@ -15,9 +15,12 @@ read -rp "Continue? [y/N] " answer || answer=
 
 # Every supported browser, including ones uninstalled since setup.
 mapfile -t browsers < <(theme installed --all)
+declare -A unlinked=() # Helium shares Chromium's policy folder
 for entry in "${browsers[@]}"; do
   read -r name root <<<"$entry"
   theme flags remove "$name"
+  [[ -z ${unlinked[$root]:-} ]] || continue
+  unlinked[$root]=1
   if [[ -L $root/managed || -d $root/managed-chromium-browser-theme ]]; then
     sudo "$dir/policy.sh" unlink "$root"
   fi
